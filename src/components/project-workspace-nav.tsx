@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Users, BarChart3, Grid3X3, MessageSquare, Home } from "lucide-react";
+import { Home } from "lucide-react";
 
 export type WorkspaceSection =
   | "overview"
@@ -16,37 +16,67 @@ interface WorkspaceNavProps {
   active: WorkspaceSection;
 }
 
-const sections = [
-  { id: "overview", name: "Overview", icon: Home, href: "", color: "#1DD1A1" },
-  { id: "research", name: "Research", icon: Users, href: "/research", color: "#1DD1A1" },
-  { id: "analytics", name: "Analytics & Strategy", icon: BarChart3, href: "/analytics", color: "#17A2B8" },
-  { id: "frameworks", name: "Message Frameworks", icon: Grid3X3, href: "/message-grid", color: "#1E6EEB" },
-  { id: "copy", name: "Copy & Content", icon: MessageSquare, href: "/copy-engine", color: "#2563EB" },
+// Upload-first flow: bring material -> approve strategy -> framework -> copy
+const steps = [
+  { id: "research", step: 1, name: "Your material", href: "/research", color: "#1DD1A1" },
+  { id: "analytics", step: 2, name: "Findings & strategy", href: "/analytics", color: "#17A2B8" },
+  { id: "frameworks", step: 3, name: "Message framework", href: "/message-grid", color: "#1E6EEB" },
+  { id: "copy", step: 4, name: "Copy & content", href: "/copy-engine", color: "#2563EB" },
 ] as const;
 
 export function ProjectWorkspaceNav({ projectId, active }: WorkspaceNavProps) {
+  const overviewActive = active === "overview";
+
   return (
     <div className="border-b border-slate-200 mb-8">
       <nav className="flex items-center gap-1 overflow-x-auto -mb-px">
-        {sections.map((section) => {
-          const isActive = section.id === active;
-          const Icon = section.icon;
+        <Link
+          href={`/project/${projectId}`}
+          className={`flex items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-medium transition-all border-b-2 ${
+            overviewActive
+              ? "text-slate-900"
+              : "text-slate-500 border-transparent hover:text-slate-800 hover:border-slate-200"
+          }`}
+          style={overviewActive ? { borderBottomColor: "#1DD1A1" } : undefined}
+          aria-label="Project overview"
+        >
+          <Home
+            className="h-4 w-4"
+            style={{ color: overviewActive ? "#1DD1A1" : undefined }}
+          />
+          <span className="hidden sm:inline">Overview</span>
+        </Link>
+
+        <span
+          className="mx-1 h-4 w-px bg-slate-200 flex-shrink-0"
+          aria-hidden
+        />
+
+        {steps.map((step) => {
+          const isActive = step.id === active;
+
           return (
             <Link
-              key={section.id}
-              href={`/project/${projectId}${section.href}`}
-              className={`flex items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-medium transition-all border-b-2 ${
+              key={step.id}
+              href={`/project/${projectId}${step.href}`}
+              className={`group flex items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-medium transition-all border-b-2 ${
                 isActive
                   ? "text-slate-900"
                   : "text-slate-500 border-transparent hover:text-slate-800 hover:border-slate-200"
               }`}
-              style={isActive ? { borderBottomColor: section.color } : undefined}
+              style={isActive ? { borderBottomColor: step.color } : undefined}
             >
-              <Icon
-                className="h-4 w-4"
-                style={{ color: isActive ? section.color : undefined }}
-              />
-              {section.name}
+              <span
+                className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums transition-colors ${
+                  isActive
+                    ? "text-white"
+                    : "bg-slate-100 text-slate-500 group-hover:bg-slate-200"
+                }`}
+                style={isActive ? { background: step.color } : undefined}
+              >
+                {step.step}
+              </span>
+              {step.name}
             </Link>
           );
         })}

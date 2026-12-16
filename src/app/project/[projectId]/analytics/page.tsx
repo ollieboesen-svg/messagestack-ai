@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +26,7 @@ import {
   Quote,
   Tags,
   PenLine,
+  ArrowRight,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -186,6 +187,11 @@ export default function ProjectAnalyticsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
 
+  // Upload-first flow: arriving with ?run=1 drafts findings + strategy in one pass
+  const autoRunChecked = useRef(false);
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [firstDraft, setFirstDraft] = useState<{ themes: number; imperatives: number } | null>(null);
+
   const totalResponses = responses.length;
   const uniqueRespondents = new Set(
     responses.map((r) => r.respondent_email).filter(Boolean)
@@ -340,12 +346,9 @@ export default function ProjectAnalyticsPage() {
     });
   };
 
-  const handleGenerateStrategy = async () => {
-    setIsGenerating(true);
-    await new Promise((r) => setTimeout(r, 1100));
-
-    // Imperatives derived from the language of the documents + brief
-    const summary = buildSummary();
+  // Imperatives derived from the language of the documents + brief, topped up
+  // with strong quantitative survey signals when the written corpus is thin.
+  const deriveImperatives = (summary: CorpusSummary, basis: Insight[]): Imperative[] => {
     const newImperatives: Imperative[] = summary.imperatives.map((imp) => ({
       id: imp.id,
       title: imp.title,
@@ -357,7 +360,7 @@ export default function ProjectAnalyticsPage() {
 
     // Top up with quantitative survey signals if the corpus was thin
     if (newImperatives.length < 3) {
-      const quant = insights.filter((i) => i.origin === "survey" && i.importance === "high");
+      const quant = basis.filter((i) => i.origin === "survey" && i.importance === "high");
       for (const i of quant.slice(0, 3 - newImperatives.length)) {
         newImperatives.push({
           id: rid(),
@@ -382,23 +385,82 @@ export default function ProjectAnalyticsPage() {
         title: "Define your core strategic imperative",
         description: "Add the single most important message this project must land.",
         rationale:
-          "Upload a briefing document, write a brief, or collect survey responses in the Research stage — then run Generate Analytics to produce evidence-based imperatives automatically.",
+          "Upload your existing material or write a short brief in Step 1, then run the analysis to produce evidence-based imperatives automatically.",
         priority: "high",
         origin: "Manual",
       });
     }
 
-    const newPositioning: PositioningElement[] = POSITIONING_CATEGORIES.map((cat) => ({
-      id: rid(),
-      category: cat,
-      content: "",
-    }));
+    return newImperatives;
+  };
+
+  const blankPositioning = (): PositioningElement[] =>
+    POSITIONING_CATEGORIES.map((cat) => ({ id: rid(), category: cat, content: "" }));
+
+  const handleGenerateStrategy = async () => {
+    setIsGenerating(true);
+    await new Promise((r) => setTimeout(r, 1100));
+
+    const newImperatives = deriveImperatives(buildSummary(), insights);
+    const newPositioning = blankPositioning();
 
     setImperatives(newImperatives);
     setPositioning(newPositioning);
     setIsGenerating(false);
     await persist({ imperatives: newImperatives, positioning: newPositioning });
   };
+
+  // One pass: findings + imperatives + positioning shell, saved together so no
+  // partial state is ever persisted.
+  const runFullAnalysis = async () => {
+    setAutoRunning(true);
+    setIsAnalyzing(true);
+    setIsGenerating(true);
+    await new Promise((r) => setTimeout(r, 1400));
+
+    const { stats: newStats, insights: surveyInsights } = analyzeResponses(surveys, responses);
+    const summary = buildSummary();
+    const merged: Insight[] = [
+      ...surveyInsights.map((i) => ({ ...i, origin: "survey" })),
+      ...summary.insights,
+    ];
+    const newImperatives = deriveImperatives(summary, merged);
+    const newPositioning = blankPositioning();
+
+    setStats(newStats);
+    setInsights(merged);
+    setThemes(summary.themes);
+    setEvidence(summary.evidence);
+    setImperatives(newImperatives);
+    setPositioning(newPositioning);
+    setIsAnalyzing(false);
+    setIsGenerating(false);
+    setAutoRunning(false);
+    setFirstDraft({ themes: summary.themes.length, imperatives: newImperatives.length });
+
+    await persist({
+      stats: newStats,
+      insights: merged,
+      themes: summary.themes,
+      evidence: summary.evidence,
+      imperatives: newImperatives,
+      positioning: newPositioning,
+    });
+  };
+
+  // Once data is loaded, honour ?run=1 exactly once — and never overwrite an
+  // analysis the user already has (they can re-run it manually).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: must run once, right after loading
+  useEffect(() => {
+    if (isLoading || autoRunChecked.current) return;
+    autoRunChecked.current = true;
+    const wantsRun = new URLSearchParams(window.location.search).get("run") === "1";
+    if (!wantsRun) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    const alreadyAnalysed = imperatives.length > 0 || themes.length > 0;
+    if (hasSourceMaterial && !alreadyAnalysed) runFullAnalysis();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading]);
 
   // --- Insight editing ---
   const addInsight = () => {
@@ -460,7 +522,7 @@ export default function ProjectAnalyticsPage() {
               </Link>
               <div>
                 <h1 className="text-xl font-bold text-slate-900">{isLoading ? "Loading..." : projectName}</h1>
-                <p className="text-sm text-slate-600">Analytics and Strategy</p>
+                <p className="text-sm text-slate-600">Step 2 · Findings & strategy</p>
               </div>
             </div>
             <div className="flex items-center space-x-3">
@@ -487,6 +549,77 @@ export default function ProjectAnalyticsPage() {
             </Card>
           ) : (
             <>
+              {/* Auto-run progress (arriving from "Analyse my material") */}
+              {autoRunning && (
+                <Card className="mb-8 p-8 border-teal-200 bg-white">
+                  <div className="flex flex-col md:flex-row md:items-center gap-6">
+                    <div className="relative h-14 w-14 flex-shrink-0">
+                      <div className="absolute inset-0 rounded-full border-4 border-teal-100" />
+                      <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-teal-500 animate-spin" />
+                      <Sparkles className="absolute inset-0 m-auto h-5 w-5 text-teal-600" />
+                    </div>
+                    <div className="flex-1">
+                      <h2 className="text-2xl font-bold text-slate-900 mb-2">Reading your material…</h2>
+                      <ul className="space-y-1.5 text-sm text-slate-600">
+                        <li className="flex items-center gap-2">
+                          <CheckCircle className="h-4 w-4 text-teal-600" />
+                          {readableDocs.length} document{readableDocs.length !== 1 ? "s" : ""}
+                          {docWords ? ` · ${docWords.toLocaleString()} words` : ""}
+                          {briefWords ? ` + your brief` : ""}
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <RefreshCw className="h-4 w-4 text-slate-400 animate-spin" />
+                          Finding recurring themes and key passages
+                        </li>
+                        <li className="flex items-center gap-2 text-slate-400">
+                          <Target className="h-4 w-4" />
+                          Drafting strategic imperatives
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              {/* First-draft banner */}
+              {firstDraft && !autoRunning && (
+                <Card className="mb-8 p-6 md:p-7 border-teal-300 bg-gradient-to-r from-teal-50 via-white to-blue-50">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+                    <div className="flex items-start gap-4">
+                      <div className="w-11 h-11 rounded-full bg-teal-600 flex items-center justify-center flex-shrink-0">
+                        <CheckCircle className="h-5 w-5 text-white" />
+                      </div>
+                      <div>
+                        <h2 className="text-xl font-bold text-slate-900 mb-1">Your first draft is ready</h2>
+                        <p className="text-slate-600 text-sm leading-relaxed max-w-2xl">
+                          We read {readableDocs.length} document{readableDocs.length !== 1 ? "s" : ""}
+                          {briefWords ? " and your brief" : ""}, found {firstDraft.themes} recurring theme
+                          {firstDraft.themes !== 1 ? "s" : ""} and drafted {firstDraft.imperatives} strategic imperative
+                          {firstDraft.imperatives !== 1 ? "s" : ""}. Every imperative quotes its evidence. Review,
+                          edit and approve below.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 md:flex-shrink-0">
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          document.getElementById("imperatives")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                        }
+                      >
+                        Review imperatives
+                      </Button>
+                      <Link href={`/project/${projectId}/message-grid`}>
+                        <Button className="text-white" style={{ background: "linear-gradient(90deg, #17A2B8 0%, #1E6EEB 100%)" }}>
+                          Build framework
+                          <ArrowRight className="h-4 w-4 ml-2" />
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
               {/* Generate Analytics */}
               <Card className="mb-8 p-8 bg-gradient-to-r from-teal-50 to-blue-50 border-teal-200">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -496,7 +629,7 @@ export default function ProjectAnalyticsPage() {
                         <BarChart3 className="h-6 w-6 text-white" />
                       </div>
                       <div>
-                        <h2 className="text-2xl font-bold text-slate-900">Analyze Research</h2>
+                        <h2 className="text-2xl font-bold text-slate-900">Analyse your material</h2>
                         <p className="text-slate-600">Read every source and pull out the signal</p>
                       </div>
                     </div>
@@ -524,7 +657,7 @@ export default function ProjectAnalyticsPage() {
                     {isAnalyzing ? (
                       <><RefreshCw className="h-5 w-5 mr-2 animate-spin" />Analyzing...</>
                     ) : (
-                      <><Sparkles className="h-5 w-5 mr-2" />Generate Analytics</>
+                      <><Sparkles className="h-5 w-5 mr-2" />{themes.length || insights.length ? "Re-run analysis" : "Run analysis"}</>
                     )}
                   </Button>
                 </div>
@@ -540,7 +673,7 @@ export default function ProjectAnalyticsPage() {
                     <div>
                       <h3 className="font-bold text-slate-900">Source material</h3>
                       <p className="text-xs text-slate-500">
-                        Read from your Research stage and included in the analysis
+                        From Step 1 · Your material, included in the analysis
                       </p>
                     </div>
                   </div>
@@ -581,13 +714,13 @@ export default function ProjectAnalyticsPage() {
               {!hasSourceMaterial && stats.length === 0 && (
                 <Card className="p-8 mb-8 text-center border-dashed">
                   <AlertCircle className="h-10 w-10 text-amber-500 mx-auto mb-3" />
-                  <h3 className="text-lg font-bold text-slate-900 mb-2">No source material yet</h3>
+                  <h3 className="text-lg font-bold text-slate-900 mb-2">No material yet</h3>
                   <p className="text-slate-600 mb-4 max-w-lg mx-auto">
-                    Analytics reads whatever you captured in Research — uploaded documents, your written
-                    brief, and survey responses. Add at least one of those, then come back here.
+                    The analysis reads the documents you upload and the context you write in Step 1.
+                    Add one document or a short brief, then come back here.
                   </p>
                   <Link href={`/project/${projectId}/research`}>
-                    <Button variant="outline"><Users className="h-4 w-4 mr-2" />Go to Research</Button>
+                    <Button variant="outline"><FileText className="h-4 w-4 mr-2" />Add your material</Button>
                   </Link>
                 </Card>
               )}
@@ -804,7 +937,7 @@ export default function ProjectAnalyticsPage() {
 
               {/* Imperatives */}
               {imperatives.length > 0 && (
-                <div className="mb-12">
+                <div id="imperatives" className="mb-12 scroll-mt-28">
                   <h2 className="text-2xl font-bold text-slate-900 mb-4">Strategic Imperatives</h2>
                   <div className="space-y-4">
                     {imperatives.map((imp, idx) => (

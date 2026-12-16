@@ -1,15 +1,24 @@
 # MessageStack AI - Todo List
 
+## Git
+- Repo: github.com/ollieboesen-svg/messagestack-ai (public)
+- Tag `v1.0-research-platform` on `main` = full survey-led version (restore point)
+- Working branch: `simplified-flow`
+
 ## In progress
-### Task 5: Documents feed Analytics + auto-imperatives + checklist
-- [ ] Install pdfjs-dist + jszip for in-browser text extraction
-- [ ] src/lib/document-text.ts — extract text from PDF / DOCX / PPTX / XLSX / TXT family
-- [ ] src/lib/insights-engine.ts — themes, key sentences, evidence-backed imperatives from docs + brief + responses
-- [ ] src/components/research-checklist.tsx — 3-input completeness checklist with nudges
-- [ ] research.ts — ProjectDocument gains extracted text + status + themes
-- [ ] Research page — extract on upload, show status, re-extract, render checklist
-- [ ] Analytics page — consume documents + brief as first-class sources
-- [ ] tsc clean + build + deploy
+### Task 6: Upload-first entry flow (branch simplified-flow)
+- [x] Snapshot + tag + push main, create simplified-flow branch
+- [x] research.ts getCompleteness -> core (docs) / recommended (brief) / optional (surveys) + signal strength
+- [x] readiness-panel.tsx replaces research-checklist.tsx (sticky, single primary CTA, flushes brief before nav)
+- [x] Research page -> "Your material": dropzone first, brief inline w/ prompt chips, surveys collapsed as optional
+- [x] Research page persist() reads latest state via ref (fixes stale autosave overwriting new uploads)
+- [x] Workspace nav -> numbered steps (Material, Strategy, Framework, Copy)
+- [x] Overview -> upload-first hero + smart "next step" CTA
+- [x] Dashboard -> new project goes straight to upload; Open -> overview
+- [x] Analytics -> ?run=1 auto-runs analysis + strategy once (single save), first-draft banner
+- [x] Landing copy: step strip + process copy reflect upload-first
+- [x] lint script fixed for Next 16 (eslint src); tsc + eslint + production build clean
+- [ ] Version, commit + push simplified-flow
 
 ## Completed (current session)
 ### Task 5: Documents feed Analytics + auto-imperatives + checklist

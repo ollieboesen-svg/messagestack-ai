@@ -117,11 +117,15 @@ export async function downloadProjectDocument(path: string): Promise<Blob> {
 }
 
 // ---------------------------------------------------------------------------
-// Research completeness — drives the checklist and the nudges around it
+// Material readiness — the upload-first flow treats existing documents as the
+// core input, a written brief as recommended, and surveys as fully optional.
 // ---------------------------------------------------------------------------
+export type StepLevel = 'core' | 'recommended' | 'optional';
+
 export interface CompletenessStep {
   id: 'documents' | 'surveys' | 'brief';
   label: string;
+  level: StepLevel;
   done: boolean;
   detail: string;
   nudge: string;
@@ -129,12 +133,17 @@ export interface CompletenessStep {
 
 export interface Completeness {
   steps: CompletenessStep[];
-  completed: number;
-  total: number;
+  /** 0–100 signal strength: documents weigh most, brief next, survey responses are a bonus. */
   percent: number;
+  readableDocs: number;
+  briefWords: number;
   readyForAnalysis: boolean;
   headline: string;
+  /** The single most useful thing to add next, or null when the material is strong. */
+  nextNudge: string | null;
 }
+
+export const MIN_BRIEF_WORDS = 30;
 
 export function getCompleteness(bundle: ResearchBundle, responseCount = 0): Completeness {
   const readableDocs = bundle.documents.filter(
@@ -146,51 +155,67 @@ export function getCompleteness(bundle: ResearchBundle, responseCount = 0): Comp
   const steps: CompletenessStep[] = [
     {
       id: 'documents',
-      label: 'Briefing documents',
-      done: bundle.documents.length > 0,
+      label: 'Existing material',
+      level: 'core',
+      done: readableDocs > 0,
       detail: bundle.documents.length
         ? `${bundle.documents.length} file${bundle.documents.length !== 1 ? 's' : ''}${
             readableDocs ? ` · ${readableDocs} readable` : ' · none readable yet'
           }`
         : 'Nothing uploaded',
-      nudge: 'Upload the existing deck, brief or brand guidelines so nothing is lost.',
+      nudge:
+        bundle.documents.length && !readableDocs
+          ? "We couldn't read text from your files. Try a PDF, Word or PowerPoint export."
+          : 'Drop in the deck, brief, brand guidelines or research you already have.',
+    },
+    {
+      id: 'brief',
+      label: 'Context only you know',
+      level: 'recommended',
+      done: briefWords >= MIN_BRIEF_WORDS,
+      detail: briefWords ? `${briefWords} words` : 'Not written',
+      nudge:
+        briefWords > 0 && briefWords < MIN_BRIEF_WORDS
+          ? 'A couple more lines on goals, audience or tone will sharpen the strategy.'
+          : 'Add a few lines on goals, audience and non-negotiables to sharpen the strategy.',
     },
     {
       id: 'surveys',
-      label: 'Surveys',
-      done: bundle.surveys.length > 0 && questionCount > 0,
+      label: 'Stakeholder survey',
+      level: 'optional',
+      done: bundle.surveys.length > 0 && responseCount > 0,
       detail: bundle.surveys.length
         ? `${bundle.surveys.length} survey${bundle.surveys.length !== 1 ? 's' : ''} · ${questionCount} question${
             questionCount !== 1 ? 's' : ''
           } · ${responseCount} response${responseCount !== 1 ? 's' : ''}`
-        : 'None created',
-      nudge:
-        bundle.surveys.length && !questionCount
-          ? 'Your survey has no questions yet — add a few before sharing it.'
-          : 'Create a short survey to get structured input from stakeholders.',
-    },
-    {
-      id: 'brief',
-      label: 'Brief & context',
-      done: briefWords >= 30,
-      detail: briefWords ? `${briefWords} words` : 'Empty',
-      nudge:
-        briefWords > 0 && briefWords < 30
-          ? 'Add a little more — goals, audience and constraints make the analysis much sharper.'
-          : 'Write the background only you know: goals, audience, tone, non-negotiables.',
+        : 'Skipped',
+      nudge: 'Only needed if you want fresh input from customers, prospects or your team.',
     },
   ];
 
-  const completed = steps.filter((s) => s.done).length;
-  const percent = Math.round((completed / steps.length) * 100);
-  const readyForAnalysis = readableDocs > 0 || briefWords >= 30 || responseCount > 0;
+  // Signal strength: documents carry most weight, the brief adds focus,
+  // survey responses are a bonus rather than a requirement.
+  const docScore = readableDocs === 0 ? 0 : readableDocs === 1 ? 50 : 62;
+  const briefScore = Math.round(Math.min(briefWords, MIN_BRIEF_WORDS * 2) / (MIN_BRIEF_WORDS * 2) * 28);
+  const surveyScore = responseCount > 0 ? 10 : 0;
+  const percent = Math.min(100, docScore + briefScore + surveyScore);
 
-  const headline =
-    completed === 3
-      ? 'All three inputs are in. Your analysis will be as strong as it gets.'
-      : completed === 0
-      ? 'Nothing captured yet — start with whichever input you already have.'
-      : `${completed} of 3 inputs captured. Adding the rest will sharpen your strategy.`;
+  const readyForAnalysis = readableDocs > 0 || briefWords >= MIN_BRIEF_WORDS || responseCount > 0;
 
-  return { steps, completed, total: steps.length, percent, readyForAnalysis, headline };
+  let headline: string;
+  let nextNudge: string | null = null;
+  if (!readyForAnalysis) {
+    headline = 'Add one document or a short brief to get going.';
+    nextNudge = briefWords > 0 ? steps[1].nudge : steps[0].nudge;
+  } else if (readableDocs === 0) {
+    headline = 'Enough to analyse. A document would add real evidence.';
+    nextNudge = steps[0].nudge;
+  } else if (briefWords < MIN_BRIEF_WORDS) {
+    headline = 'Enough to analyse. A little context will sharpen it.';
+    nextNudge = steps[1].nudge;
+  } else {
+    headline = 'Strong starting point. You’re ready to analyse.';
+  }
+
+  return { steps, percent, readableDocs, briefWords, readyForAnalysis, headline, nextNudge };
 }

@@ -294,7 +294,7 @@ export default function HomePage() {
                   <div className="w-8 h-8 rounded-full flex items-center justify-center shadow-sm border-2 border-white transition-all duration-300 group-hover:scale-110 group-hover:shadow-lg" style={{background: 'linear-gradient(135deg, #1DD1A1 0%, #1AAE8E 100%)'}}>
                     <Users className="h-4 w-4 text-white transition-transform duration-300 group-hover:scale-110" />
                   </div>
-                  <span className="font-medium text-slate-700 text-center transition-colors duration-300 group-hover:text-teal-600">Research and insights</span>
+                  <span className="font-medium text-slate-700 text-center transition-colors duration-300 group-hover:text-teal-600">Your existing material</span>
                 </div>
 
                 <div className="flex flex-col items-center space-y-2 relative z-10 group cursor-pointer">
@@ -688,7 +688,7 @@ export default function HomePage() {
             <div className="text-center mb-16">
               <h2 className="text-4xl font-bold text-slate-900 mb-4 animate-slideInUp" style={{animationDelay: '0s', animationFillMode: 'both'}}>Your messaging journey</h2>
               <p className="text-xl text-slate-600 max-w-3xl mx-auto animate-slideInUp" style={{animationDelay: '0.2s', animationFillMode: 'both'}}>
-                Collect research, analyze insights to generate strategic imperatives, build message grids, and rapidly generate on-brand copy and content for any audience or channel.
+                Start from the research and brand material you already have, turn it into evidence-backed strategic imperatives, build message grids, and rapidly generate on-brand copy for any audience or channel.
               </p>
             </div>
 
@@ -715,7 +715,7 @@ export default function HomePage() {
                     <div className="flex-1 benefit-text">
                       <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center space-x-3">
-                          <h3 className="text-xl font-bold text-slate-900 md:font-bold">Research and Insights</h3>
+                          <h3 className="text-xl font-bold text-slate-900 md:font-bold">Your Existing Material</h3>
                           <Badge className="bg-teal-100 text-teal-700">Step 1</Badge>
                         </div>
                         <Button
@@ -729,12 +729,12 @@ export default function HomePage() {
                         </Button>
                       </div>
                       <p className="text-slate-600 mb-2 text-sm">
-                        Collect stakeholder insights and research across different perspectives and audiences
+                        Upload the decks, briefs, brand guidelines and research you already have. Stakeholder surveys are there if you need fresh input.
                       </p>
                       <div className="flex flex-wrap gap-2">
-                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Multi-stakeholder surveys</Badge>
-                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Insight collection</Badge>
-                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Research gathering</Badge>
+                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Upload decks & briefs</Badge>
+                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Read in your browser</Badge>
+                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Optional surveys</Badge>
                       </div>
                     </div>
                   </div>
