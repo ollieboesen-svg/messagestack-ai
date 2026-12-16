@@ -26,7 +26,11 @@ import {
   CheckCircle,
   Gift,
   Award,
-  Rocket
+  Rocket,
+  Lock,
+  Eye,
+  EyeOff,
+  AlertCircle
 } from "lucide-react";
 import Link from "next/link";
 
@@ -76,9 +80,13 @@ const useCaseOptions = [
 
 export default function GetStarted() {
   // ... existing code ... <state declarations>
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState<number | 'password'>(1);
   const [selectedPath, setSelectedPath] = useState<'trial' | 'demo' | 'tour' | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState<LeadForm>({
     firstName: '',
     lastName: '',
@@ -105,8 +113,9 @@ export default function GetStarted() {
 
     setIsSubmitting(true);
     try {
-      // Simulate API call to save lead
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Save lead data to localStorage for now
+      // In a full implementation, this would go to a CRM/marketing automation tool
+      localStorage.setItem('leadData', JSON.stringify(form));
 
       // Move to path selection
       setStep(2);
@@ -119,14 +128,67 @@ export default function GetStarted() {
 
   const handlePathSelection = async (path: 'trial' | 'demo' | 'tour') => {
     setSelectedPath(path);
-    setIsSubmitting(true);
 
+    // Trial now goes through a "set your own password" step first
+    if (path === 'trial') {
+      setPassword("");
+      setConfirmPassword("");
+      setPasswordError("");
+      setStep('password');
+      return;
+    }
+
+    // For demo and tour, just proceed
+    setIsSubmitting(true);
     try {
-      // Simulate setting up the selected path
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      await new Promise(resolve => setTimeout(resolve, 1200));
       setStep(3);
-    } catch (error) {
-      console.error('Failed to set up path:', error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCreateTrialAccount = async () => {
+    setPasswordError("");
+
+    if (password.length < 8) {
+      setPasswordError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setPasswordError("Passwords don't match. Please re-enter them.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const { signUp } = await import("@/lib/auth");
+
+      await signUp({
+        email: form.email,
+        password,
+        fullName: `${form.firstName} ${form.lastName}`,
+        company: form.company,
+        jobTitle: form.jobTitle,
+        phone: form.phone,
+        companySize: form.companySize,
+        industry: form.industry,
+        userType: 'client'
+      });
+
+      setStep(3);
+    } catch (error: any) {
+      console.error('Failed to create account:', error);
+      const message: string = error?.message || "";
+      const code = error?.code || error?.error_code;
+
+      if (message.includes('Supabase is not configured')) {
+        setPasswordError("The backend isn't configured yet. Please contact support or try the Interactive Tour.");
+      } else if (code === 'user_already_exists' || message.toLowerCase().includes('already registered') || message.toLowerCase().includes('already been registered')) {
+        setPasswordError("An account with this email already exists. Please sign in instead.");
+      } else {
+        setPasswordError(message || "Failed to create account. Please try again.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -527,6 +589,117 @@ export default function GetStarted() {
             </>
           )}
 
+          {/* Step 2.5: Create Password (trial only) */}
+          {step === 'password' && (
+            <div className="max-w-md mx-auto">
+              <div className="text-center mb-8">
+                <div className="w-16 h-16 bg-teal-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                  <Lock className="h-8 w-8 text-teal-600" />
+                </div>
+                <h1 className="text-3xl font-bold text-slate-900 mb-2">Create your password</h1>
+                <p className="text-slate-600">
+                  Almost there, {form.firstName}! Set a password to secure your account.
+                </p>
+              </div>
+
+              <Card className="p-8">
+                <div className="space-y-4">
+                  {/* Email reminder */}
+                  <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg p-3">
+                    <div className="flex items-center text-sm text-slate-600">
+                      <Mail className="h-4 w-4 mr-2 text-slate-400" />
+                      {form.email}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStep(1)}
+                      className="text-xs text-teal-600 hover:text-teal-700 font-medium"
+                    >
+                      Change
+                    </button>
+                  </div>
+
+                  {passwordError && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg flex items-start text-sm text-red-700">
+                      <AlertCircle className="h-4 w-4 mr-2 flex-shrink-0 mt-0.5" />
+                      <span>{passwordError}</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-2">Password *</label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-slate-400" />
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleCreateTrialAccount(); }}
+                        placeholder="At least 8 characters"
+                        className="w-full pl-11 pr-11 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      >
+                        {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-2">Confirm Password *</label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-slate-400" />
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleCreateTrialAccount(); }}
+                        placeholder="Re-enter your password"
+                        className="w-full pl-11 pr-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+                      />
+                    </div>
+                  </div>
+
+                  <Button
+                    onClick={handleCreateTrialAccount}
+                    disabled={isSubmitting || !password || !confirmPassword}
+                    className="w-full py-3 text-white font-medium"
+                    style={{ background: 'linear-gradient(90deg, #1DD1A1 0%, #1BC4B2 100%)' }}
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>
+                        Creating your account...
+                      </>
+                    ) : (
+                      <>
+                        Create account & start trial
+                        <ArrowRight className="h-5 w-5 ml-2" />
+                      </>
+                    )}
+                  </Button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="w-full text-sm text-slate-500 hover:text-slate-700 flex items-center justify-center"
+                  >
+                    <ArrowLeft className="h-4 w-4 mr-1" />
+                    Back to options
+                  </button>
+                </div>
+              </Card>
+
+              <p className="text-xs text-slate-500 text-center mt-4">
+                By creating an account, you agree to our Terms of Service and Privacy Policy.
+              </p>
+            </div>
+          )}
+
           {/* Step 3: Success/Next Steps */}
           {step === 3 && (
             <>
@@ -542,15 +715,47 @@ export default function GetStarted() {
                 {selectedPath === 'trial' && (
                   <>
                     <p className="text-xl text-slate-600 mb-8">
-                      Your 7-day free trial is ready. We've sent login details to <strong>{form.email}</strong>
+                      Your account has been created! Please confirm your email, then sign in with the credentials below.
                     </p>
+
+                    <Card className="p-5 bg-amber-50 border-amber-200 mb-6 text-left">
+                      <div className="flex items-start space-x-3">
+                        <div className="w-8 h-8 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0">
+                          <Mail className="h-4 w-4 text-amber-600" />
+                        </div>
+                        <div>
+                          <h3 className="font-semibold text-amber-900 mb-1">Step 1 — Confirm your email</h3>
+                          <p className="text-sm text-amber-800">
+                            We've sent a confirmation link to <strong>{form.email}</strong>.
+                            Click it to activate your account. (Check spam if you don't see it within a minute.)
+                          </p>
+                        </div>
+                      </div>
+                    </Card>
+
+                    <Card className="p-6 bg-blue-50 border-blue-200 mb-6 text-left">
+                      <h3 className="font-semibold text-blue-900 mb-3">Step 2 — Sign in</h3>
+                      <div className="space-y-2 text-sm">
+                        <div className="flex items-center justify-between bg-white p-3 rounded">
+                          <span className="text-slate-600">Email:</span>
+                          <span className="font-mono font-semibold text-slate-900">{form.email}</span>
+                        </div>
+                        <div className="flex items-center justify-between bg-white p-3 rounded">
+                          <span className="text-slate-600">Password:</span>
+                          <span className="font-semibold text-slate-900">The password you just created</span>
+                        </div>
+                      </div>
+                      <p className="text-xs text-blue-700 mt-3">
+                        Use these credentials on the login page to access your dashboard.
+                      </p>
+                    </Card>
 
                     <Card className="p-6 bg-teal-50 border-teal-200 mb-8">
                       <h3 className="font-semibold text-teal-900 mb-4">What's included in your trial:</h3>
                       <div className="grid md:grid-cols-2 gap-4 text-sm text-teal-800">
                         <div className="flex items-center">
                           <Check className="h-4 w-4 mr-2" />
-                          1 messaging project
+                          Unlimited messaging projects
                         </div>
                         <div className="flex items-center">
                           <Check className="h-4 w-4 mr-2" />
@@ -570,7 +775,7 @@ export default function GetStarted() {
                     <div className="space-y-4">
                       <Link href="/login">
                         <Button size="lg" className="text-white mr-4" style={{background: 'linear-gradient(90deg, #1DD1A1 0%, #1BC4B2 100%)'}}>
-                          Start Your Trial
+                          Go to Login
                           <ArrowRight className="h-5 w-5 ml-2" />
                         </Button>
                       </Link>

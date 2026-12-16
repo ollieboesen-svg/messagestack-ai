@@ -253,7 +253,7 @@ export default function HomePage() {
             </Badge>
 
             <h1 className="text-5xl md:text-6xl font-bold mb-6 text-slate-800">
-              The <span className="bg-clip-text text-transparent animate-gradient-wave" style={{backgroundImage: 'linear-gradient(90deg, #1DD1A1 0%, #2563EB 100%)', backgroundSize: '200% 100%'}}>intelligent platform</span> for strategic positioning and messaging
+              The <span className="bg-clip-text text-transparent animate-gradient-wave" style={{backgroundImage: 'linear-gradient(90deg, #1DD1A1 0%, #2563EB 100%)', backgroundSize: '200% 100%'}}>AI-powered platform</span> for strategic positioning and messaging
             </h1>
 
             <p className="text-xl text-slate-600 max-w-3xl mx-auto mb-8">
@@ -261,16 +261,18 @@ export default function HomePage() {
             </p>
 
             <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
-              <Link href="/dashboard/client">
+              <Link href="/demo/dashboard">
                 <Button size="lg" className="text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105 hover:-translate-y-1" style={{background: 'linear-gradient(90deg, #1DD1A1 0%, #2563EB 100%)', backgroundSize: '200% 100%'}}>
                   Try Live Demo
                   <ArrowRight className="h-5 w-5 ml-2 transition-transform duration-300 group-hover:translate-x-1" />
                 </Button>
               </Link>
-              <Button size="lg" variant="outline" onClick={() => handleWatchDemo(demoVideos[0])}>
-                <Play className="h-5 w-5 mr-2" />
-                Watch Demo
-              </Button>
+              <Link href="/login">
+                <Button size="lg" variant="outline">
+                  <User className="h-5 w-5 mr-2" />
+                  Client Login
+                </Button>
+              </Link>
             </div>
 
             {/* Process Flow */}
