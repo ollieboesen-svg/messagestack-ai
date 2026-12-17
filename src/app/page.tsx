@@ -83,12 +83,12 @@ const demoVideos: DemoVideo[] = [
   },
   {
     id: "copy-engine",
-    title: "AI Copy Engine",
-    description: "Generate channel-optimized messaging and content using our AI-powered copy engine with strategic context.",
+    title: "Copy Engine",
+    description: "Generate channel-ready drafts from your message framework, with readability and structure scoring.",
     duration: "3:00",
     thumbnail: "https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=400&h=300&fit=crop",
     videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ", // Placeholder
-    features: ["AI-powered generation", "Channel optimization", "Brand consistency"]
+    features: ["Framework-driven drafts", "Channel templates", "Quality scoring"]
   }
 ];
 
@@ -111,8 +111,8 @@ const benefits = [
   },
   {
     id: 2,
-    title: "AI-powered workflow",
-    description: "Automate from research insights to final copy in one connected platform.",
+    title: "One connected workflow",
+    description: "From your existing material to approved strategy and final copy in one place.",
     icon: Zap,
     gradient: "light-blue", // Matches Message frameworks
     color: "#0E7DB8"
@@ -249,15 +249,20 @@ export default function HomePage() {
           <div className="max-w-4xl mx-auto text-center">
             <Badge className="mb-6 bg-teal-100 text-teal-700 px-4 py-2">
               <Sparkles className="h-4 w-4 mr-2" />
-              AI-Powered Messaging Platform
+              Evidence-backed positioning &amp; messaging
             </Badge>
 
             <h1 className="text-5xl md:text-6xl font-bold mb-6 text-slate-800">
-              The <span className="bg-clip-text text-transparent animate-gradient-wave" style={{backgroundImage: 'linear-gradient(90deg, #1DD1A1 0%, #2563EB 100%)', backgroundSize: '200% 100%'}}>AI-powered platform</span> for strategic positioning and messaging
+              Turn the material you already have into <span className="bg-clip-text text-transparent animate-gradient-wave" style={{backgroundImage: 'linear-gradient(90deg, #1DD1A1 0%, #2563EB 100%)', backgroundSize: '200% 100%'}}>positioning you can defend</span>
             </h1>
 
             <p className="text-xl text-slate-600 max-w-3xl mx-auto mb-8">
-              MessageStack brings together the complete positioning and messaging process in one powerful platform, combining strategic rigour with the speed and precision of AI.
+              Upload your decks, briefs and research. MessageStack finds the recurring themes, drafts strategic imperatives and a positioning brief, and links every point to the passage it came from. You review and approve, then build the framework and copy.
+            </p>
+
+            <p className="text-sm text-slate-500 max-w-2xl mx-auto -mt-4 mb-8">
+              Optional AI drafting runs on your own Azure OpenAI deployment. Without it, drafts are built by
+              transparent, rules-based analysis.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
@@ -841,11 +846,11 @@ export default function HomePage() {
                         </Button>
                       </div>
                       <p className="text-slate-600 mb-2 text-sm">
-                        AI-assisted copy generation tailored to channels and tones
+                        Channel-ready drafts built from your approved framework, tailored to tone
                       </p>
                       <div className="flex flex-wrap gap-2">
                         <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Turn strategy into powerful words</Badge>
-                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ AI-assisted generation</Badge>
+                        <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Framework-driven drafts</Badge>
                         <Badge variant="secondary" className="bg-teal-50 text-teal-700 text-xs">✓ Channel optimization</Badge>
                       </div>
                     </div>
@@ -863,7 +868,7 @@ export default function HomePage() {
           <div className="max-w-4xl mx-auto text-center">
             <h2 className="text-4xl font-bold text-white mb-6">Ready to get started?</h2>
             <p className="text-xl text-teal-100 mb-8">
-              Unite research, strategy, and AI-powered creation in one intelligent platform
+              Bring the material you already have. Leave with strategy, a framework and copy you can trace back to the source.
             </p>
             <Link href="/dashboard/client">
               <Button size="lg" className="bg-white text-blue-700 hover:bg-white hover:shadow-xl text-lg px-8 py-4 shadow-lg transition-all duration-300 hover:scale-105 hover:-translate-y-1">

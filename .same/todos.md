@@ -1,12 +1,31 @@
 # MessageStack AI - Todo List
 
 ## Git
+- NOTE: workspace restore wiped .git once; rebuilt via init + fetch + update-ref (no data lost)
 - Repo: github.com/ollieboesen-svg/messagestack-ai (public)
 - Tag `v1.0-research-platform` on `main` = full survey-led version (restore point)
 - Working branch: `simplified-flow`
 
 ## In progress
-### Task 6: Upload-first entry flow (branch simplified-flow)
+### Task 7: AI drafting, positioning prefill, honest landing, preview deploy, PR
+- [x] insights-engine: derivePositioning() (cue families + labelled brief lines) with citations
+- [x] src/lib/ai/drafting.ts — prompts + validation (citations resolved from our passages only)
+- [x] src/lib/ai/server.ts — Azure OpenAI primary, OpenAI fallback, JSON mode, retry, timeout
+- [x] /api/ai/status + /api/ai/draft (Supabase-authenticated)
+- [x] src/lib/ai/client.ts — status + draft with session token
+- [x] Analytics logic: aiStatus (+ref), draftStrategy() rules-first then AI per part, positioning pre-filled
+- [x] Analytics UI: render imp.citations (quote + source chip) instead of rationale split;
+      "AI draft"/"From your material" badges; positioning citations + hint placeholder + whitespace-pre-line;
+      drafting-mode StatLine in Build Strategy card; draftNotice (amber); firstDraft.ai wording in banner
+- [x] Temp bun tests: drafting validation, positioning prefill, provider retry (all pass, removed)
+- [x] Landing hero + AI claims accurate; layout metadata
+- [x] .env.local.example documents AI vars (un-ignored; placeholders only)
+- [x] lint + build clean
+- [ ] version, commit, push
+- [ ] Preview deploy from separate worktree (must NOT overwrite live z68j0904mok)
+- [ ] gh: default branch -> main; PR simplified-flow -> main
+
+### Task 6: Upload-first entry flow (branch simplified-flow) — DONE
 - [x] Snapshot + tag + push main, create simplified-flow branch
 - [x] research.ts getCompleteness -> core (docs) / recommended (brief) / optional (surveys) + signal strength
 - [x] readiness-panel.tsx replaces research-checklist.tsx (sticky, single primary CTA, flushes brief before nav)
@@ -18,7 +37,7 @@
 - [x] Analytics -> ?run=1 auto-runs analysis + strategy once (single save), first-draft banner
 - [x] Landing copy: step strip + process copy reflect upload-first
 - [x] lint script fixed for Next 16 (eslint src); tsc + eslint + production build clean
-- [ ] Version, commit + push simplified-flow
+- [x] Version 288, commit 4cb50c6 pushed to simplified-flow
 
 ## Completed (current session)
 ### Task 5: Documents feed Analytics + auto-imperatives + checklist
