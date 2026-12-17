@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +26,7 @@ import {
   Quote,
   Tags,
   PenLine,
+  ArrowRight,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -33,10 +34,13 @@ import { ProjectWorkspaceNav } from "@/components/project-workspace-nav";
 import type { ProjectDocument } from "@/lib/research";
 import {
   summariseCorpus,
+  derivePositioning,
   type Theme,
   type EvidenceSentence,
   type CorpusSummary,
+  type Citation,
 } from "@/lib/insights-engine";
+import { getAiStatus, draftImperatives, draftPositioning, type AiStatus, type DraftPayload } from "@/lib/ai/client";
 
 interface Question {
   id: string;
@@ -70,6 +74,8 @@ interface Insight {
   origin?: string;
 }
 
+type DraftSource = "ai" | "rules";
+
 interface Imperative {
   id: string;
   title: string;
@@ -77,23 +83,24 @@ interface Imperative {
   rationale: string;
   priority: "high" | "medium" | "low";
   origin?: string;
+  /** Passages that support this imperative, resolved from the extracted material. */
+  citations?: Citation[];
+  generatedBy?: DraftSource;
+  /** Set once the user rewrites the text, so it no longer claims to be a draft. */
+  edited?: boolean;
 }
 
 interface PositioningElement {
   id: string;
   category: string;
   content: string;
+  citations?: Citation[];
+  hint?: string;
+  generatedBy?: DraftSource;
+  edited?: boolean;
 }
 
 const rid = () => Math.random().toString(36).slice(2, 10);
-
-const POSITIONING_CATEGORIES = [
-  "Target Market",
-  "Problem Statement",
-  "Unique Value",
-  "Key Differentiator",
-  "Proof Points",
-];
 
 // Build aggregated stats + starter insights from real survey responses
 function analyzeResponses(surveys: Survey[], responses: any[]) {
@@ -186,6 +193,17 @@ export default function ProjectAnalyticsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
 
+  // Upload-first flow: arriving with ?run=1 drafts findings + strategy in one pass
+  const autoRunChecked = useRef(false);
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [firstDraft, setFirstDraft] = useState<{ themes: number; imperatives: number; ai: boolean } | null>(null);
+
+  // AI drafting availability (server decides; no secrets reach the browser).
+  // Mirrored in a ref so the auto-run, which fires right after loading, reads it.
+  const [aiStatus, setAiStatus] = useState<AiStatus>({ enabled: false, provider: null });
+  const aiStatusRef = useRef<AiStatus>({ enabled: false, provider: null });
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+
   const totalResponses = responses.length;
   const uniqueRespondents = new Set(
     responses.map((r) => r.respondent_email).filter(Boolean)
@@ -215,6 +233,12 @@ export default function ProjectAnalyticsPage() {
         const { getProject, getResearchData, getStrategyData } = await import("@/lib/projects");
         const { getProjectResponses } = await import("@/lib/survey-responses");
 
+        // Fetched in parallel, but awaited before loading ends so ?run=1 knows the mode
+        const aiReady = getAiStatus().then((s) => {
+          aiStatusRef.current = s;
+          setAiStatus(s);
+        });
+
         const project = await getProject(projectId);
         if (project) setProjectName(project.name);
 
@@ -241,6 +265,8 @@ export default function ProjectAnalyticsPage() {
           setThemes(strategy.analytics_summary?.themes || []);
           setEvidence(strategy.analytics_summary?.evidence || []);
         }
+
+        await aiReady;
       } catch (error) {
         console.error("Failed to load analytics:", error);
       } finally {
@@ -340,12 +366,10 @@ export default function ProjectAnalyticsPage() {
     });
   };
 
-  const handleGenerateStrategy = async () => {
-    setIsGenerating(true);
-    await new Promise((r) => setTimeout(r, 1100));
-
-    // Imperatives derived from the language of the documents + brief
-    const summary = buildSummary();
+  // Imperatives derived from the language of the documents + brief, topped up
+  // with strong quantitative survey signals when the written corpus is thin.
+  const deriveImperatives = (summary: CorpusSummary, basis: Insight[]): Imperative[] => {
+    const byId = new Map(summary.evidence.map((e) => [e.id, e]));
     const newImperatives: Imperative[] = summary.imperatives.map((imp) => ({
       id: imp.id,
       title: imp.title,
@@ -353,11 +377,16 @@ export default function ProjectAnalyticsPage() {
       rationale: imp.rationale,
       priority: imp.priority,
       origin: imp.origin,
+      generatedBy: "rules",
+      citations: imp.evidence
+        .map((eid) => byId.get(eid))
+        .filter((e): e is EvidenceSentence => !!e)
+        .map((e) => ({ id: e.id, text: e.text, source: e.source })),
     }));
 
     // Top up with quantitative survey signals if the corpus was thin
     if (newImperatives.length < 3) {
-      const quant = insights.filter((i) => i.origin === "survey" && i.importance === "high");
+      const quant = basis.filter((i) => i.origin === "survey" && i.importance === "high");
       for (const i of quant.slice(0, 3 - newImperatives.length)) {
         newImperatives.push({
           id: rid(),
@@ -382,23 +411,165 @@ export default function ProjectAnalyticsPage() {
         title: "Define your core strategic imperative",
         description: "Add the single most important message this project must land.",
         rationale:
-          "Upload a briefing document, write a brief, or collect survey responses in the Research stage — then run Generate Analytics to produce evidence-based imperatives automatically.",
+          "Upload your existing material or write a short brief in Step 1, then run the analysis to produce evidence-based imperatives automatically.",
         priority: "high",
         origin: "Manual",
       });
     }
 
-    const newPositioning: PositioningElement[] = POSITIONING_CATEGORIES.map((cat) => ({
+    return newImperatives;
+  };
+
+  // Positioning brief pre-filled from the brief's labelled lines and evidence
+  const rulesPositioning = (summary: CorpusSummary): PositioningElement[] =>
+    derivePositioning(summary, brief).map((p) => ({
       id: rid(),
-      category: cat,
-      content: "",
+      category: p.category,
+      content: p.content,
+      citations: p.citations,
+      hint: p.hint,
+      generatedBy: "rules",
     }));
 
+  /**
+   * Draft imperatives + positioning. The rules-based draft is always built
+   * first; when AI is configured it replaces each part independently, so a
+   * failure in one call never leaves the user with nothing.
+   */
+  const draftStrategy = async (
+    summary: CorpusSummary,
+    basis: Insight[]
+  ): Promise<{ imperatives: Imperative[]; positioning: PositioningElement[]; ai: boolean }> => {
+    const ruleImperatives = deriveImperatives(summary, basis);
+    const rulePositioning = rulesPositioning(summary);
+    const ai = aiStatusRef.current;
+
+    if (!ai.enabled || (summary.evidence.length === 0 && !brief.trim())) {
+      setDraftNotice(null);
+      return { imperatives: ruleImperatives, positioning: rulePositioning, ai: false };
+    }
+
+    const payload: DraftPayload = {
+      projectName,
+      brief,
+      themes: summary.themes.map((t) => t.label),
+      passages: summary.evidence.map((e) => ({ id: e.id, text: e.text, source: e.source })),
+    };
+
+    const [impResult, posResult] = await Promise.allSettled([draftImperatives(payload), draftPositioning(payload)]);
+    const problems: string[] = [];
+
+    let nextImperatives = ruleImperatives;
+    if (impResult.status === "fulfilled" && impResult.value.length > 0) {
+      nextImperatives = impResult.value.map((it) => ({
+        id: rid(),
+        title: it.title,
+        description: it.description,
+        priority: it.priority,
+        origin: "AI draft",
+        generatedBy: "ai",
+        citations: it.citations,
+        rationale: it.citations.map((c) => `“${c.text}” — ${c.source}`).join("\n\n"),
+      }));
+    } else {
+      problems.push(
+        impResult.status === "rejected"
+          ? (impResult.reason as Error)?.message || "imperatives failed"
+          : "no imperative could be tied to your material"
+      );
+    }
+
+    let nextPositioning = rulePositioning;
+    if (posResult.status === "fulfilled") {
+      nextPositioning = rulePositioning.map((rp) => {
+        const drafted = posResult.value.find((p) => p.category === rp.category);
+        return drafted?.content
+          ? { ...rp, content: drafted.content, citations: drafted.citations, hint: undefined, generatedBy: "ai" as const }
+          : rp;
+      });
+    } else {
+      problems.push((posResult.reason as Error)?.message || "positioning failed");
+    }
+
+    setDraftNotice(
+      problems.length
+        ? `AI drafting didn't fully complete (${problems[0]}). The rules-based draft is shown where needed.`
+        : null
+    );
+    const usedAi = nextImperatives.some((i) => i.generatedBy === "ai") || nextPositioning.some((p) => p.generatedBy === "ai");
+    return { imperatives: nextImperatives, positioning: nextPositioning, ai: usedAi };
+  };
+
+  const handleGenerateStrategy = async () => {
+    setIsGenerating(true);
+    const started = Date.now();
+
+    const drafted = await draftStrategy(buildSummary(), insights);
+    // Keep a brief pause for the rules path so the change is perceptible
+    const elapsed = Date.now() - started;
+    if (elapsed < 700) await new Promise((r) => setTimeout(r, 700 - elapsed));
+
+    setImperatives(drafted.imperatives);
+    setPositioning(drafted.positioning);
+    setIsGenerating(false);
+    await persist({ imperatives: drafted.imperatives, positioning: drafted.positioning });
+  };
+
+  // One pass: findings + imperatives + positioning shell, saved together so no
+  // partial state is ever persisted.
+  const runFullAnalysis = async () => {
+    setAutoRunning(true);
+    setIsAnalyzing(true);
+    setIsGenerating(true);
+    const started = Date.now();
+
+    const { stats: newStats, insights: surveyInsights } = analyzeResponses(surveys, responses);
+    const summary = buildSummary();
+    const merged: Insight[] = [
+      ...surveyInsights.map((i) => ({ ...i, origin: "survey" })),
+      ...summary.insights,
+    ];
+    const drafted = await draftStrategy(summary, merged);
+    const newImperatives = drafted.imperatives;
+    const newPositioning = drafted.positioning;
+
+    const elapsed = Date.now() - started;
+    if (elapsed < 1400) await new Promise((r) => setTimeout(r, 1400 - elapsed));
+
+    setStats(newStats);
+    setInsights(merged);
+    setThemes(summary.themes);
+    setEvidence(summary.evidence);
     setImperatives(newImperatives);
     setPositioning(newPositioning);
+    setIsAnalyzing(false);
     setIsGenerating(false);
-    await persist({ imperatives: newImperatives, positioning: newPositioning });
+    setAutoRunning(false);
+    setFirstDraft({ themes: summary.themes.length, imperatives: newImperatives.length, ai: drafted.ai });
+
+    await persist({
+      stats: newStats,
+      insights: merged,
+      themes: summary.themes,
+      evidence: summary.evidence,
+      imperatives: newImperatives,
+      positioning: newPositioning,
+    });
   };
+
+  // Once data is loaded, honour ?run=1 exactly once — and never overwrite an
+  // analysis the user already has (they can re-run it manually).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: must run once, right after loading
+  useEffect(() => {
+    if (isLoading || autoRunChecked.current) return;
+    autoRunChecked.current = true;
+    const wantsRun = new URLSearchParams(window.location.search).get("run") === "1";
+    if (!wantsRun) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    const alreadyAnalysed = imperatives.length > 0 || themes.length > 0;
+    if (hasSourceMaterial && !alreadyAnalysed) runFullAnalysis();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading]);
 
   // --- Insight editing ---
   const addInsight = () => {
@@ -422,11 +593,15 @@ export default function ProjectAnalyticsPage() {
   };
   const saveEdit = (id: string, type: "imperative" | "positioning") => {
     if (type === "imperative") {
-      const next = imperatives.map((imp) => (imp.id === id ? { ...imp, description: editValue } : imp));
+      const next = imperatives.map((imp) =>
+        imp.id === id ? { ...imp, description: editValue, edited: editValue !== imp.description || imp.edited } : imp
+      );
       setImperatives(next);
       persist({ imperatives: next });
     } else {
-      const next = positioning.map((p) => (p.id === id ? { ...p, content: editValue } : p));
+      const next = positioning.map((p) =>
+        p.id === id ? { ...p, content: editValue, edited: editValue !== p.content || p.edited } : p
+      );
       setPositioning(next);
       persist({ positioning: next });
     }
@@ -460,7 +635,7 @@ export default function ProjectAnalyticsPage() {
               </Link>
               <div>
                 <h1 className="text-xl font-bold text-slate-900">{isLoading ? "Loading..." : projectName}</h1>
-                <p className="text-sm text-slate-600">Analytics and Strategy</p>
+                <p className="text-sm text-slate-600">Step 2 · Findings & strategy</p>
               </div>
             </div>
             <div className="flex items-center space-x-3">
@@ -487,6 +662,78 @@ export default function ProjectAnalyticsPage() {
             </Card>
           ) : (
             <>
+              {/* Auto-run progress (arriving from "Analyse my material") */}
+              {autoRunning && (
+                <Card className="mb-8 p-8 border-teal-200 bg-white">
+                  <div className="flex flex-col md:flex-row md:items-center gap-6">
+                    <div className="relative h-14 w-14 flex-shrink-0">
+                      <div className="absolute inset-0 rounded-full border-4 border-teal-100" />
+                      <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-teal-500 animate-spin" />
+                      <Sparkles className="absolute inset-0 m-auto h-5 w-5 text-teal-600" />
+                    </div>
+                    <div className="flex-1">
+                      <h2 className="text-2xl font-bold text-slate-900 mb-2">Reading your material…</h2>
+                      <ul className="space-y-1.5 text-sm text-slate-600">
+                        <li className="flex items-center gap-2">
+                          <CheckCircle className="h-4 w-4 text-teal-600" />
+                          {readableDocs.length} document{readableDocs.length !== 1 ? "s" : ""}
+                          {docWords ? ` · ${docWords.toLocaleString()} words` : ""}
+                          {briefWords ? ` + your brief` : ""}
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <RefreshCw className="h-4 w-4 text-slate-400 animate-spin" />
+                          Finding recurring themes and key passages
+                        </li>
+                        <li className="flex items-center gap-2 text-slate-400">
+                          <Target className="h-4 w-4" />
+                          Drafting strategic imperatives
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              {/* First-draft banner */}
+              {firstDraft && !autoRunning && (
+                <Card className="mb-8 p-6 md:p-7 border-teal-300 bg-gradient-to-r from-teal-50 via-white to-blue-50">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+                    <div className="flex items-start gap-4">
+                      <div className="w-11 h-11 rounded-full bg-teal-600 flex items-center justify-center flex-shrink-0">
+                        <CheckCircle className="h-5 w-5 text-white" />
+                      </div>
+                      <div>
+                        <h2 className="text-xl font-bold text-slate-900 mb-1">Your first draft is ready</h2>
+                        <p className="text-slate-600 text-sm leading-relaxed max-w-2xl">
+                          We read {readableDocs.length} document{readableDocs.length !== 1 ? "s" : ""}
+                          {briefWords ? " and your brief" : ""}, found {firstDraft.themes} recurring theme
+                          {firstDraft.themes !== 1 ? "s" : ""}, {firstDraft.ai ? "drafted with AI" : "drafted"}{" "}
+                          {firstDraft.imperatives} strategic imperative{firstDraft.imperatives !== 1 ? "s" : ""} and
+                          pre-filled your positioning brief. Every point links to the passage it came from. Review,
+                          edit and approve below.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 md:flex-shrink-0">
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          document.getElementById("imperatives")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                        }
+                      >
+                        Review imperatives
+                      </Button>
+                      <Link href={`/project/${projectId}/message-grid`}>
+                        <Button className="text-white" style={{ background: "linear-gradient(90deg, #17A2B8 0%, #1E6EEB 100%)" }}>
+                          Build framework
+                          <ArrowRight className="h-4 w-4 ml-2" />
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
               {/* Generate Analytics */}
               <Card className="mb-8 p-8 bg-gradient-to-r from-teal-50 to-blue-50 border-teal-200">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -496,7 +743,7 @@ export default function ProjectAnalyticsPage() {
                         <BarChart3 className="h-6 w-6 text-white" />
                       </div>
                       <div>
-                        <h2 className="text-2xl font-bold text-slate-900">Analyze Research</h2>
+                        <h2 className="text-2xl font-bold text-slate-900">Analyse your material</h2>
                         <p className="text-slate-600">Read every source and pull out the signal</p>
                       </div>
                     </div>
@@ -524,7 +771,7 @@ export default function ProjectAnalyticsPage() {
                     {isAnalyzing ? (
                       <><RefreshCw className="h-5 w-5 mr-2 animate-spin" />Analyzing...</>
                     ) : (
-                      <><Sparkles className="h-5 w-5 mr-2" />Generate Analytics</>
+                      <><Sparkles className="h-5 w-5 mr-2" />{themes.length || insights.length ? "Re-run analysis" : "Run analysis"}</>
                     )}
                   </Button>
                 </div>
@@ -540,7 +787,7 @@ export default function ProjectAnalyticsPage() {
                     <div>
                       <h3 className="font-bold text-slate-900">Source material</h3>
                       <p className="text-xs text-slate-500">
-                        Read from your Research stage and included in the analysis
+                        From Step 1 · Your material, included in the analysis
                       </p>
                     </div>
                   </div>
@@ -581,13 +828,13 @@ export default function ProjectAnalyticsPage() {
               {!hasSourceMaterial && stats.length === 0 && (
                 <Card className="p-8 mb-8 text-center border-dashed">
                   <AlertCircle className="h-10 w-10 text-amber-500 mx-auto mb-3" />
-                  <h3 className="text-lg font-bold text-slate-900 mb-2">No source material yet</h3>
+                  <h3 className="text-lg font-bold text-slate-900 mb-2">No material yet</h3>
                   <p className="text-slate-600 mb-4 max-w-lg mx-auto">
-                    Analytics reads whatever you captured in Research — uploaded documents, your written
-                    brief, and survey responses. Add at least one of those, then come back here.
+                    The analysis reads the documents you upload and the context you write in Step 1.
+                    Add one document or a short brief, then come back here.
                   </p>
                   <Link href={`/project/${projectId}/research`}>
-                    <Button variant="outline"><Users className="h-4 w-4 mr-2" />Go to Research</Button>
+                    <Button variant="outline"><FileText className="h-4 w-4 mr-2" />Add your material</Button>
                   </Link>
                 </Card>
               )}
@@ -784,7 +1031,21 @@ export default function ProjectAnalyticsPage() {
                         {themes.length} recurring theme{themes.length !== 1 ? "s" : ""} and {evidence.length} key
                         passage{evidence.length !== 1 ? "s" : ""}
                       </StatLine>
+                      <div className="flex items-center gap-2 text-sm text-slate-700">
+                        <Sparkles className={`h-4 w-4 ${aiStatus.enabled ? "text-teal-600" : "text-slate-400"}`} />
+                        <span>
+                          {aiStatus.enabled
+                            ? `AI drafting on (${aiStatus.provider}) · every point cites your material`
+                            : "Rules-based drafting · AI drafting not connected"}
+                        </span>
+                      </div>
                     </div>
+                    {draftNotice && (
+                      <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                        <AlertCircle className="h-3.5 w-3.5 text-amber-600 mt-0.5 flex-shrink-0" />
+                        <span>{draftNotice}</span>
+                      </div>
+                    )}
                   </div>
                   <Button
                     size="lg"
@@ -794,7 +1055,7 @@ export default function ProjectAnalyticsPage() {
                     className="text-white px-8"
                   >
                     {isGenerating ? (
-                      <><RefreshCw className="h-5 w-5 mr-2 animate-spin" />Generating...</>
+                      <><RefreshCw className="h-5 w-5 mr-2 animate-spin" />{aiStatus.enabled ? "Drafting..." : "Generating..."}</>
                     ) : (
                       <><Sparkles className="h-5 w-5 mr-2" />{strategyGenerated ? "Regenerate Strategy" : "Generate Strategy"}</>
                     )}
@@ -804,7 +1065,7 @@ export default function ProjectAnalyticsPage() {
 
               {/* Imperatives */}
               {imperatives.length > 0 && (
-                <div className="mb-12">
+                <div id="imperatives" className="mb-12 scroll-mt-28">
                   <h2 className="text-2xl font-bold text-slate-900 mb-4">Strategic Imperatives</h2>
                   <div className="space-y-4">
                     {imperatives.map((imp, idx) => (
@@ -814,9 +1075,7 @@ export default function ProjectAnalyticsPage() {
                             <div className="flex items-center gap-2 mb-2">
                               <Badge variant="outline" className="text-xs">Imperative {idx + 1}</Badge>
                               <Badge className={`text-xs ${getPriorityColor(imp.priority)}`}>{imp.priority} priority</Badge>
-                              {imp.origin && (
-                                <Badge className="bg-teal-50 text-teal-700 text-xs">{imp.origin}</Badge>
-                              )}
+                              <SourceBadge generatedBy={imp.generatedBy} edited={imp.edited} fallback={imp.origin} />
                             </div>
                             <h3 className="text-lg font-bold text-slate-900 mb-2">{imp.title}</h3>
                             {editingId === imp.id ? (
@@ -832,16 +1091,20 @@ export default function ProjectAnalyticsPage() {
                               <p className="text-slate-700 mb-3">{imp.description}</p>
                             )}
                             <div className="bg-slate-50 rounded-lg p-3 mt-3">
-                              <p className="text-xs font-semibold text-slate-700 mb-1.5">
+                              <p className="text-xs font-semibold text-slate-700 mb-2">
                                 Evidence from your source material
                               </p>
-                              <div className="space-y-2">
-                                {imp.rationale.split("\n\n").map((line, i) => (
-                                  <p key={i} className="text-sm text-slate-600 leading-relaxed">
-                                    {line}
-                                  </p>
-                                ))}
-                              </div>
+                              {imp.citations?.length ? (
+                                <CitationList citations={imp.citations} />
+                              ) : (
+                                <div className="space-y-2">
+                                  {imp.rationale.split("\n\n").map((line, i) => (
+                                    <p key={i} className="text-sm text-slate-600 leading-relaxed">
+                                      {line}
+                                    </p>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
                           {editingId !== imp.id && (
@@ -859,7 +1122,12 @@ export default function ProjectAnalyticsPage() {
               {/* Positioning */}
               {positioning.length > 0 && (
                 <div className="mb-12">
-                  <h2 className="text-2xl font-bold text-slate-900 mb-4">Positioning Brief</h2>
+                  <div className="mb-4">
+                    <h2 className="text-2xl font-bold text-slate-900">Positioning Brief</h2>
+                    <p className="text-sm text-slate-600 mt-1">
+                      Pre-filled from your material. Edit anything to make it yours.
+                    </p>
+                  </div>
                   <div className="grid md:grid-cols-2 gap-6">
                     {positioning.map((el) => (
                       <Card key={el.id} className="p-6">
@@ -870,11 +1138,14 @@ export default function ProjectAnalyticsPage() {
                             </div>
                             <h3 className="font-bold text-slate-900">{el.category}</h3>
                           </div>
-                          {editingId !== el.id && (
-                            <Button variant="ghost" size="sm" onClick={() => startEdit(el.id, el.content)}>
-                              <Edit3 className="h-4 w-4" />
-                            </Button>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {el.content && <SourceBadge generatedBy={el.generatedBy} edited={el.edited} />}
+                            {editingId !== el.id && (
+                              <Button variant="ghost" size="sm" onClick={() => startEdit(el.id, el.content)}>
+                                <Edit3 className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </div>
                         </div>
                         {editingId === el.id ? (
                           <div className="space-y-2">
@@ -886,7 +1157,24 @@ export default function ProjectAnalyticsPage() {
                             </div>
                           </div>
                         ) : (
-                          <p className="text-sm text-slate-700">{el.content || <span className="text-slate-400 italic">Click edit to fill this in...</span>}</p>
+                          <>
+                            {el.content ? (
+                              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">{el.content}</p>
+                            ) : (
+                              <p className="text-sm text-slate-400 italic">{el.hint || "Click edit to fill this in..."}</p>
+                            )}
+                            {el.content && el.citations && el.citations.length > 0 && (
+                              <details className="group mt-3 rounded-lg bg-slate-50 px-3 py-2">
+                                <summary className="cursor-pointer list-none text-xs font-medium text-slate-500 hover:text-slate-700">
+                                  Based on {el.citations.length} passage{el.citations.length !== 1 ? "s" : ""} ·{" "}
+                                  {Array.from(new Set(el.citations.map((c) => c.source))).join(", ")}
+                                </summary>
+                                <div className="mt-2">
+                                  <CitationList citations={el.citations} />
+                                </div>
+                              </details>
+                            )}
+                          </>
                         )}
                       </Card>
                     ))}
@@ -928,6 +1216,52 @@ function SaveStatus({ state }: { state: "idle" | "saving" | "saved" | "error" })
   } as const;
   const s = map[state];
   return <span className={`flex items-center gap-1.5 text-sm font-medium ${s.cls}`}>{s.icon}{s.text}</span>;
+}
+
+/** Where a strategy line came from: AI draft, rules-based extraction, or the user. */
+function SourceBadge({
+  generatedBy,
+  edited,
+  fallback,
+}: {
+  generatedBy?: DraftSource;
+  edited?: boolean;
+  fallback?: string;
+}) {
+  if (edited) return <Badge className="bg-slate-100 text-slate-700 text-xs">Edited</Badge>;
+  if (generatedBy === "ai") {
+    return (
+      <Badge className="bg-teal-50 text-teal-700 text-xs">
+        <Sparkles className="h-3 w-3 mr-1" />
+        AI draft
+      </Badge>
+    );
+  }
+  if (fallback) return <Badge className="bg-teal-50 text-teal-700 text-xs">{fallback}</Badge>;
+  if (generatedBy === "rules") return <Badge className="bg-slate-50 text-slate-600 text-xs">From your material</Badge>;
+  return null;
+}
+
+/** Quoted passages with their source document, resolved from extracted text. */
+function CitationList({ citations }: { citations: Citation[] }) {
+  return (
+    <ul className="space-y-2.5">
+      {citations.map((c, i) => (
+        <li key={`${c.id}-${i}`} className="flex gap-2.5">
+          <span className="w-0.5 self-stretch rounded-full bg-teal-300 flex-shrink-0" aria-hidden />
+          <div className="min-w-0">
+            <p className="text-sm text-slate-700 leading-relaxed">
+              “{c.text.length > 260 ? `${c.text.slice(0, 260).replace(/\s+\S*$/, "")}…` : c.text}”
+            </p>
+            <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+              <FileText className="h-3 w-3" />
+              {c.source}
+            </span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function StatLine({ ok, children }: { ok: boolean; children: React.ReactNode }) {

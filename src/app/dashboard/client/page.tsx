@@ -182,22 +182,11 @@ export default function ClientDashboard() {
         status: 'active'
       });
 
-      // Convert to display format
-      const displayProject = toDisplayProject(newProject);
-
-      // Add to list
-      setProjects([displayProject, ...projects]);
-
-      // Close modal and reset
-      setShowCreateModal(false);
-      setNewProjectName("");
-      setNewProjectDescription("");
-
-      alert("Project created successfully!");
+      // Upload-first flow: go straight to adding existing material
+      window.location.href = `/project/${newProject.id}/research`;
     } catch (error: any) {
       console.error("Create project error:", error);
       alert("Failed to create project: " + (error.message || "Unknown error"));
-    } finally {
       setIsCreating(false);
     }
   };
@@ -483,7 +472,7 @@ export default function ClientDashboard() {
                     </div>
                     <h3 className="text-xl font-bold text-slate-900 mb-2">No projects yet</h3>
                     <p className="text-slate-600 mb-6">
-                      Create your first messaging project to get started with strategic positioning and AI-powered content.
+                      Create a project, drop in the material you already have, and go straight to findings, strategy and copy.
                     </p>
                     <Button
                       className="text-white"
@@ -529,7 +518,7 @@ export default function ClientDashboard() {
                       </div>
                       <div className="flex items-center space-x-2">
                         {project.status !== 'archived' && (
-                          <Link href={`/project/${project.id}/research`}>
+                          <Link href={`/project/${project.id}`}>
                             <Button variant="outline" size="sm">
                               Open
                               <ArrowRight className="h-4 w-4 ml-2" />
@@ -613,8 +602,8 @@ export default function ClientDashboard() {
                         <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-100">
                           <Link href={`/project/${project.id}/research`}>
                             <Button variant="ghost" size="sm" className="text-xs hover:bg-teal-50 hover:text-teal-700">
-                              <Users className="h-3 w-3 mr-1" />
-                              Research
+                              <FileText className="h-3 w-3 mr-1" />
+                              Material
                             </Button>
                           </Link>
                           <Link href={`/project/${project.id}/analytics`}>
@@ -662,8 +651,8 @@ export default function ClientDashboard() {
                 {projects.length > 0 && (
                   <Link href={`/project/${projects[0].id}/research`}>
                     <Button variant="outline" className="w-full justify-start border-teal-200 hover:bg-teal-50">
-                      <Target className="h-4 w-4 mr-2" />
-                      Start Research
+                      <FileText className="h-4 w-4 mr-2" />
+                      Add material
                     </Button>
                   </Link>
                 )}
@@ -777,6 +766,14 @@ export default function ClientDashboard() {
                 />
               </div>
 
+              <div className="flex items-start gap-2.5 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2.5">
+                <FileText className="h-4 w-4 text-teal-600 mt-0.5 flex-shrink-0" />
+                <p className="text-sm text-slate-700">
+                  <strong className="text-slate-900">Next:</strong> upload the decks, briefs and brand material you
+                  already have. No survey needed.
+                </p>
+              </div>
+
               <div className="flex space-x-3 pt-4">
                 <Button
                   onClick={handleCreateProject}
@@ -791,8 +788,8 @@ export default function ClientDashboard() {
                     </>
                   ) : (
                     <>
-                      <Plus className="h-4 w-4 mr-2" />
-                      Create Project
+                      Create & add material
+                      <ArrowRight className="h-4 w-4 ml-2" />
                     </>
                   )}
                 </Button>
